@@ -1,713 +1,928 @@
-import { useState } from 'react';
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import { supabase } from "../lib/supabase";
+import { getJobPostings } from "../services/jobService";
+import '../styles/BrowseJobsPage.css'; // Import the CSS file
 
-function BrowseJobsPage() {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedLocation, setSelectedLocation] = useState('All');
-  const [selectedType, setSelectedType] = useState('All');
-  const [selectedDepartment, setSelectedDepartment] = useState('All');
-  const [showApplyModal, setShowApplyModal] = useState(null);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
+// =========================
+// PYTHON API URL
+// =========================
+const API_URL = "http://127.0.0.1:8000";
+
+export default function BrowseJobsPage() {
+  const navigate = useNavigate();
+  const [jobs, setJobs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedLocation, setSelectedLocation] = useState("All");
   const [selectedJob, setSelectedJob] = useState(null);
-
-  const [jobs, setJobs] = useState([
-    {
-      id: 1,
-      title: "Administrative Officer IV",
-      department: "Administration",
-      location: "Manila",
-      type: "Permanent",
-      salary: "SG 15 - ₱36,619",
-      postedDate: "2024-01-15",
-      deadline: "2024-02-15",
-      description: "Responsible for administrative and clerical tasks, records management, and office coordination.",
-      requirements: [
-        "Bachelor's degree in Public Administration or related field",
-        "At least 2 years of relevant experience",
-        "Career Service Professional Eligibility",
-        "Proficient in MS Office applications"
-      ],
-      vacancies: 2,
-      status: "Open"
-    },
-    {
-      id: 2,
-      title: "HR Assistant II",
-      department: "Human Resources",
-      location: "Quezon City",
-      type: "Permanent",
-      salary: "SG 8 - ₱19,744",
-      postedDate: "2024-01-14",
-      deadline: "2024-02-14",
-      description: "Assist in recruitment, employee records, and HR administrative functions.",
-      requirements: [
-        "Bachelor's degree in Psychology or HRM",
-        "CSC Eligibility",
-        "Good communication skills"
-      ],
-      vacancies: 3,
-      status: "Open"
-    },
-    {
-      id: 3,
-      title: "Accountant III",
-      department: "Finance",
-      location: "Makati",
-      type: "Permanent",
-      salary: "SG 19 - ₱51,357",
-      postedDate: "2024-01-12",
-      deadline: "2024-02-12",
-      description: "Manage financial records, budget preparation, and financial reporting.",
-      requirements: [
-        "Bachelor's degree in Accountancy",
-        "CPA License",
-        "2 years relevant experience"
-      ],
-      vacancies: 1,
-      status: "Open"
-    },
-    {
-      id: 4,
-      title: "IT Officer I",
-      department: "Information Technology",
-      location: "Taguig",
-      type: "Contractual",
-      salary: "SG 11 - ₱27,000",
-      postedDate: "2024-01-10",
-      deadline: "2024-01-30",
-      description: "Maintain IT infrastructure, provide technical support, and manage systems.",
-      requirements: [
-        "Bachelor's degree in IT or Computer Science",
-        "Knowledge of network administration",
-        "CSC Eligibility"
-      ],
-      vacancies: 1,
-      status: "Closing Soon"
-    },
-    {
-      id: 5,
-      title: "Project Development Officer II",
-      department: "Planning",
-      location: "Pasig",
-      type: "Permanent",
-      salary: "SG 15 - ₱36,619",
-      postedDate: "2024-01-08",
-      deadline: "2024-02-08",
-      description: "Develop and monitor project proposals and implementation.",
-      requirements: [
-        "Bachelor's degree in Economics or Planning",
-        "CSC Eligibility",
-        "Strong analytical skills"
-      ],
-      vacancies: 2,
-      status: "Open"
-    },
-    {
-      id: 6,
-      title: "Legal Assistant I",
-      department: "Legal",
-      location: "Manila",
-      type: "Permanent",
-      salary: "SG 10 - ₱23,176",
-      postedDate: "2024-01-05",
-      deadline: "2024-02-05",
-      description: "Provide legal research and administrative support to the legal office.",
-      requirements: [
-        "Bachelor's degree in Legal Management or Political Science",
-        "CSC Eligibility",
-        "Attention to detail"
-      ],
-      vacancies: 1,
-      status: "Open"
-    }
-  ]);
-
-  const locations = ['All', ...new Set(jobs.map(job => job.location))];
-  const types = ['All', ...new Set(jobs.map(job => job.type))];
-  const departments = ['All', ...new Set(jobs.map(job => job.department))];
-
-  const filteredJobs = jobs.filter(job => {
-    const matchesSearch = job.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          job.department.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          job.description.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesLocation = selectedLocation === 'All' || job.location === selectedLocation;
-    const matchesType = selectedType === 'All' || job.type === selectedType;
-    const matchesDepartment = selectedDepartment === 'All' || job.department === selectedDepartment;
-    
-    return matchesSearch && matchesLocation && matchesType && matchesDepartment;
+  const [showJobDetailsModal, setShowJobDetailsModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [applicant, setApplicant] = useState(null);
+  const [appliedJobs, setAppliedJobs] = useState({});
+  const [screeningResult, setScreeningResult] = useState(null);
+  const [showResults, setShowResults] = useState(false);
+  const [showSuccessPopup, setShowSuccessPopup] = useState(false);
+  const [successData, setSuccessData] = useState(null);
+  
+  const [application, setApplication] = useState({
+    coverLetter: "",
+    documents: {}
   });
 
-  const handleApply = (job) => {
+  // =========================
+  // EDUCATION & ELIGIBILITY LABELS
+  // =========================
+  const EDUCATION_LABELS = {
+    0: "None Required",
+    1: "Elementary Graduate",
+    2: "High School Graduate",
+    3: "2-Year College / Associate",
+    4: "Bachelor's Degree",
+    5: "Master's Degree"
+  };
+
+  const ELIGIBILITY_LABELS = {
+    "none": "None Required",
+    "subprofessional": "Career Service Subprofessional",
+    "professional": "Career Service Professional"
+  };
+
+  const getEducationLabel = (value) => {
+    if (value === undefined || value === null) return 'None Required';
+    return EDUCATION_LABELS[value] || `Level ${value}`;
+  };
+
+  const getEligibilityLabel = (value) => {
+    if (!value || value === 'none') return 'None Required';
+    return ELIGIBILITY_LABELS[value] || value;
+  };
+
+  const getExperienceLabel = (value) => {
+    if (!value || value === 0 || value === 'None Required') return 'None Required';
+    const years = parseInt(value) || 0;
+    if (years === 0) return 'None Required';
+    return years === 1 ? `${years} year` : `${years} years`;
+  };
+
+  const getTrainingLabel = (value) => {
+    if (!value || value === 'None Required' || value === 0) return 'None Required';
+    const hours = parseInt(value) || 0;
+    if (hours === 0) return 'None Required';
+    return hours === 1 ? `${hours} hour` : `${hours} hours`;
+  };
+
+  useEffect(() => {
+    const getApplicant = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        setApplicant(user);
+        await loadAppliedJobs(user.id);
+      } else {
+        navigate('/login');
+      }
+    };
+    getApplicant();
+  }, [navigate]);
+
+  useEffect(() => {
+    loadJobs();
+  }, []);
+
+  const loadJobs = async () => {
+    setLoading(true);
+    const result = await getJobPostings();
+    if (result.success) {
+      setJobs(result.data);
+    }
+    setLoading(false);
+  };
+
+  const loadAppliedJobs = async (applicantId) => {
+    try {
+      const { data, error } = await supabase
+        .from('applications')
+        .select('job_id, status')
+        .eq('applicant_id', applicantId)
+        .neq('status', 'WITHDRAWN');
+      
+      if (error) {
+        console.error('Error loading applied jobs:', error);
+        return;
+      }
+      
+      if (data) {
+        const appliedMap = {};
+        data.forEach(app => {
+          appliedMap[app.job_id] = true;
+        });
+        setAppliedJobs(appliedMap);
+      }
+    } catch (error) {
+      console.error('Error:', error);
+    }
+  };
+
+  // =========================
+  // DETECT JOB CATEGORY
+  // =========================
+  const detectJobCategory = (positionTitle) => {
+    const title = positionTitle.toLowerCase();
+    if (title.includes('it') || title.includes('information technology') || title.includes('developer') || title.includes('tech')) return 'it';
+    if (title.includes('engineer')) return 'engineering';
+    if (title.includes('account') || title.includes('budget') || title.includes('finance')) return 'finance';
+    if (title.includes('admin') || title.includes('clerk') || title.includes('officer')) return 'administrative';
+    if (title.includes('building') || title.includes('construction') || title.includes('inspector')) return 'construction';
+    if (title.includes('utility') || title.includes('mechanic') || title.includes('technician')) return 'technical';
+    if (title.includes('information') || title.includes('media') || title.includes('communication')) return 'communications';
+    if (title.includes('social') || title.includes('community') || title.includes('welfare')) return 'social_services';
+    if (title.includes('planning') || title.includes('development')) return 'planning';
+    if (title.includes('sports') || title.includes('recreation')) return 'sports';
+    if (title.includes('agriculture') || title.includes('veterinary') || title.includes('slaughterhouse')) return 'agriculture';
+    return 'administrative';
+  };
+
+  // =========================
+  // SCREEN PDS WITH PYTHON API
+  // =========================
+  const screenPDSWithAPI = async (pdsFile, job) => {
+    let educationValue = job.qualifications?.education || 3;
+    let experienceValue = job.qualifications?.workExperience || 1;
+    let trainingValue = job.qualifications?.training || 4;
+    const eligibilityValue = job.qualifications?.eligibility || "professional";
+
+    if (educationValue === "None Required" || educationValue === "" || educationValue === null) {
+      educationValue = 0;
+    } else {
+      educationValue = parseInt(educationValue) || 0;
+    }
+
+    if (experienceValue === "None Required" || experienceValue === "" || experienceValue === null) {
+      experienceValue = 0;
+    } else {
+      experienceValue = parseInt(experienceValue) || 0;
+    }
+
+    if (trainingValue === "None Required" || trainingValue === "" || trainingValue === null) {
+      trainingValue = 0;
+    } else {
+      trainingValue = parseInt(trainingValue) || 0;
+    }
+
+    const formData = new FormData();
+    formData.append('file', pdsFile);
+
+    const params = new URLSearchParams({
+      position_title: job.position_title || "Position",
+      job_category: detectJobCategory(job.position_title),
+      education: educationValue,
+      experience: experienceValue,
+      training_hours: trainingValue,
+      eligibility_level: eligibilityValue
+    });
+
+    console.log('📤 Sending to API:', {
+      url: `${API_URL}/upload-pds?${params}`,
+      education: educationValue,
+      experience: experienceValue,
+      training_hours: trainingValue,
+      eligibility_level: eligibilityValue
+    });
+
+    try {
+      const response = await fetch(`${API_URL}/upload-pds?${params}`, {
+        method: 'POST',
+        body: formData
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`API Error (${response.status}): ${errorText}`);
+      }
+
+      const result = await response.json();
+      console.log('📥 API Response:', result);
+      return result;
+      
+    } catch (error) {
+      console.error('❌ Error screening PDS:', error);
+      throw error;
+    }
+  };
+
+  const handleViewDetails = (job) => {
     setSelectedJob(job);
-    setShowApplyModal(true);
+    setScreeningResult(null);
+    setShowResults(false);
+    setShowSuccessPopup(false);
+    
+    const requiredDocs = job.required_docs || {};
+    const initialDocs = {};
+    
+    // Always include PDS
+    initialDocs.pds = null;
+    
+    // Check each required document type
+    if (requiredDocs.transcriptRecords) initialDocs.transcript = null;
+    if (requiredDocs.performanceRating) initialDocs.performanceRating = null;
+    // Note: eligibilityLicense and trainingCert are no longer used
+    
+    setApplication({
+      coverLetter: "",
+      documents: initialDocs
+    });
+    setShowJobDetailsModal(true);
   };
 
-  const handleSubmitApplication = () => {
-    setShowApplyModal(false);
-    setShowSuccessModal(true);
-    setTimeout(() => setShowSuccessModal(false), 3000);
+  const handleFileChange = (e, docType) => {
+    const file = e.target.files[0];
+    if (file) {
+      setApplication({
+        ...application,
+        documents: {
+          ...application.documents,
+          [docType]: file
+        }
+      });
+    }
   };
 
-  const getDaysLeft = (deadline) => {
-    const today = new Date();
-    const deadlineDate = new Date(deadline);
-    const diffTime = deadlineDate - today;
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    return diffDays;
-  };
-
-  const styles = `
-    .browse-jobs-page {
-      min-height: 100vh;
-      background: #f5f6f8;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-      padding-top: 70px;
-    }
-
-    .browse-container {
-      max-width: 1400px;
-      margin: 0 auto;
-      padding: 20px;
-    }
-
-    /* Header */
-    .page-header {
-      margin-bottom: 30px;
-    }
-
-    .page-header h1 {
-      margin: 0 0 8px 0;
-      font-size: 28px;
-      color: #1a1f36;
-    }
-
-    .page-header p {
-      margin: 0;
-      color: #6c757d;
-      font-size: 16px;
-    }
-
-    /* Search Section */
-    .search-section {
-      background: white;
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 20px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-    }
-
-    .search-input {
-      width: 100%;
-      padding: 12px 16px;
-      border: 1px solid #dee2e6;
-      border-radius: 8px;
-      font-size: 14px;
-      margin-bottom: 15px;
-    }
-
-    .search-input:focus {
-      outline: none;
-      border-color: #4f46e5;
-    }
-
-    .filters {
-      display: flex;
-      gap: 15px;
-      flex-wrap: wrap;
-    }
-
-    .filter-select {
-      padding: 8px 12px;
-      border: 1px solid #dee2e6;
-      border-radius: 6px;
-      font-size: 13px;
-      background: white;
-      cursor: pointer;
-    }
-
-    /* Stats Bar */
-    .stats-bar {
-      background: white;
-      border-radius: 12px;
-      padding: 15px 20px;
-      margin-bottom: 20px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-
-    .result-count {
-      font-size: 14px;
-      color: #6c757d;
-    }
-
-    .result-count strong {
-      color: #1a1f36;
-    }
-
-    /* Jobs Grid */
-    .jobs-grid {
-      display: grid;
-      gap: 20px;
-    }
-
-    .job-card {
-      background: white;
-      border-radius: 12px;
-      padding: 24px;
-      transition: all 0.3s ease;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-    }
-
-    .job-card:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-    }
-
-    .job-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      margin-bottom: 15px;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-
-    .job-title-section h2 {
-      margin: 0 0 8px 0;
-      font-size: 20px;
-      color: #1a1f36;
-    }
-
-    .job-department {
-      display: inline-block;
-      background: #e9ecef;
-      padding: 4px 12px;
-      border-radius: 15px;
-      font-size: 12px;
-      color: #495057;
-    }
-
-    .deadline-badge {
-      text-align: right;
-    }
-
-    .deadline {
-      font-size: 12px;
-      padding: 4px 12px;
-      border-radius: 15px;
-      display: inline-block;
-    }
-
-    .deadline-urgent {
-      background: #fee;
-      color: #c62828;
-    }
-
-    .deadline-normal {
-      background: #e3f2fd;
-      color: #1565c0;
-    }
-
-    .job-details {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 20px;
-      margin-bottom: 20px;
-      padding-bottom: 15px;
-      border-bottom: 1px solid #e9ecef;
-    }
-
-    .detail-item {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 14px;
-      color: #6c757d;
-    }
-
-    .job-description {
-      margin-bottom: 20px;
-    }
-
-    .job-description p {
-      margin: 0 0 10px 0;
-      font-size: 14px;
-      color: #495057;
-      line-height: 1.5;
-    }
-
-    .requirements {
-      margin-bottom: 20px;
-    }
-
-    .requirements h4 {
-      margin: 0 0 10px 0;
-      font-size: 14px;
-      color: #1a1f36;
-    }
-
-    .requirements ul {
-      margin: 0;
-      padding-left: 20px;
-    }
-
-    .requirements li {
-      font-size: 13px;
-      color: #6c757d;
-      margin-bottom: 5px;
-    }
-
-    .vacancies {
-      margin-bottom: 20px;
-      font-size: 13px;
-      color: #4f46e5;
-      font-weight: 500;
-    }
-
-    .apply-btn {
-      padding: 10px 24px;
-      background: #4f46e5;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      font-weight: 600;
-      font-size: 14px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .apply-btn:hover {
-      background: #4338ca;
-    }
-
-    /* Modal */
-    .modal-overlay {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      background: rgba(0,0,0,0.5);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-      padding: 20px;
-    }
-
-    .modal-content {
-      background: white;
-      border-radius: 16px;
-      max-width: 600px;
-      width: 100%;
-      max-height: 85vh;
-      overflow-y: auto;
-    }
-
-    .modal-header {
-      padding: 20px 24px;
-      border-bottom: 1px solid #e9ecef;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .modal-header h3 {
-      margin: 0;
-      font-size: 20px;
-      color: #1a1f36;
-    }
-
-    .close-modal {
-      background: none;
-      border: none;
-      font-size: 24px;
-      cursor: pointer;
-      color: #adb5bd;
-    }
-
-    .modal-body {
-      padding: 24px;
-    }
-
-    .form-group {
-      margin-bottom: 20px;
-    }
-
-    .form-group label {
-      display: block;
-      margin-bottom: 8px;
-      font-size: 14px;
-      font-weight: 500;
-      color: #1a1f36;
-    }
-
-    .form-group input, .form-group textarea, .form-group select {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #dee2e6;
-      border-radius: 8px;
-      font-size: 14px;
-    }
-
-    .form-group textarea {
-      resize: vertical;
-    }
-
-    .upload-area {
-      border: 2px dashed #dee2e6;
-      border-radius: 8px;
-      padding: 20px;
-      text-align: center;
-      cursor: pointer;
-    }
-
-    .modal-actions {
-      display: flex;
-      gap: 12px;
-      margin-top: 24px;
-    }
-
-    .submit-btn, .cancel-btn {
-      padding: 10px 20px;
-      border-radius: 8px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .submit-btn {
-      background: #4f46e5;
-      color: white;
-      border: none;
-      flex: 1;
-    }
-
-    .cancel-btn {
-      background: white;
-      color: #6c757d;
-      border: 1px solid #dee2e6;
-      flex: 1;
-    }
-
-    /* Success Toast */
-    .success-toast {
-      position: fixed;
-      bottom: 30px;
-      right: 30px;
-      background: #10b981;
-      color: white;
-      padding: 12px 24px;
-      border-radius: 8px;
-      z-index: 1100;
-      animation: slideIn 0.3s ease;
-    }
-
-    @keyframes slideIn {
-      from {
-        transform: translateX(100%);
-        opacity: 0;
+  const handleRemoveFile = (docType) => {
+    setApplication({
+      ...application,
+      documents: {
+        ...application.documents,
+        [docType]: null
       }
-      to {
-        transform: translateX(0);
-        opacity: 1;
+    });
+  };
+
+  const uploadFile = async (file, folder, fileName) => {
+    const fileExt = file.name.split('.').pop();
+    const filePath = `${folder}/${fileName}_${Date.now()}.${fileExt}`;
+    
+    const { error } = await supabase.storage
+      .from('applicant_docs')
+      .upload(filePath, file);
+    
+    if (error) throw error;
+    
+    const { data: { publicUrl } } = supabase.storage
+      .from('applicant_docs')
+      .getPublicUrl(filePath);
+    
+    return publicUrl;
+  };
+
+  const getOrCreateApplicant = async (user) => {
+    const { data: existing } = await supabase
+      .from('applicants')
+      .select('*')
+      .eq('id', user.id)
+      .single();
+    
+    if (existing) return existing;
+    
+    const { data: newApplicant, error } = await supabase
+      .from('applicants')
+      .insert([{
+        id: user.id,
+        full_name: user.user_metadata?.full_name || user.email,
+        email: user.email,
+        created_at: new Date().toISOString()
+      }])
+      .select()
+      .single();
+    
+    if (error) throw error;
+    return newApplicant;
+  };
+
+  // =========================
+  // HANDLE SUBMIT APPLICATION WITH API INTEGRATION
+  // =========================
+  const handleSubmitApplication = async () => {
+    if (!applicant) {
+      alert("Please login to apply");
+      return;
+    }
+
+    setSubmitting(true);
+    setScreeningResult(null);
+    setShowResults(false);
+
+    try {
+      // STEP 1: Check if already applied
+      const { data: existingApp, error: checkError } = await supabase
+        .from('applications')
+        .select('id, status')
+        .eq('job_id', selectedJob.id)
+        .eq('applicant_id', applicant.id)
+        .maybeSingle();
+
+      if (checkError) {
+        console.error('Error checking existing application:', checkError);
+        alert('Error checking application status. Please try again.');
+        setSubmitting(false);
+        return;
+      }
+
+     if (existingApp) {
+  if (existingApp.status === 'WITHDRAWN') {
+    // STEP 1: Validate PDS file
+    const pdsFile = application.documents.pds;
+    if (!pdsFile) {
+      alert('Please upload your Personal Data Sheet (PDS)');
+      setSubmitting(false);
+      return;
+    }
+
+    // STEP 2: Screen PDS with Python API (RE-RUN AI)
+    let screeningResult;
+    try {
+      screeningResult = await screenPDSWithAPI(pdsFile, selectedJob);
+    } catch (apiError) {
+      alert('Error screening PDS: ' + apiError.message);
+      setSubmitting(false);
+      return;
+    }
+
+    if (!screeningResult.success) {
+      alert('Error screening PDS: ' + (screeningResult.error || 'Unknown error'));
+      setSubmitting(false);
+      return;
+    }
+
+    // STEP 3: Save screening result
+    setScreeningResult(screeningResult);
+
+    // STEP 4: Upload new documents (if any)
+    const uploadedDocs = {};
+    for (const [docType, file] of Object.entries(application.documents)) {
+      if (file && docType !== 'pds') {
+        const url = await uploadFile(file, `${selectedJob.id}/${applicant.id}`, docType);
+        uploadedDocs[docType] = url;
       }
     }
-
-    .empty-state {
-      text-align: center;
-      padding: 60px;
-      background: white;
-      border-radius: 12px;
-      color: #adb5bd;
+    
+    const docsSubmitted = {};
+    for (const [docType, file] of Object.entries(application.documents)) {
+      docsSubmitted[docType] = file !== null;
     }
 
-    @media (max-width: 768px) {
-      .browse-container { padding: 15px; }
-      .job-header { flex-direction: column; }
-      .deadline-badge { text-align: left; }
-      .job-details { gap: 10px; }
+    // STEP 5: Update the existing application with new data
+    const { error: updateError } = await supabase
+      .from('applications')
+      .update({ 
+        status: 'PENDING',
+        docs_submitted: docsSubmitted,
+        applied_date: new Date().toISOString(),
+        ai_match_score: screeningResult.fit_analysis?.percentage || 0,
+        ai_explanation: {
+          verdict: screeningResult.fit_analysis?.verdict || 'NOT FIT',
+          breakdown: screeningResult.fit_analysis?.breakdown || {},
+          requirements_met: screeningResult.fit_analysis?.requirements_met || '0/0',
+          score: screeningResult.fit_analysis?.percentage || 0,
+          binary_percentage: screeningResult.fit_analysis?.binary_percentage || 0,
+          summary: screeningResult.explanation?.summary || '',
+          feature_breakdown: screeningResult.explanation?.feature_breakdown || [],
+          recommendations: screeningResult.explanation?.recommendations || [],
+          verdict_description: screeningResult.explanation?.verdict_description || ''
+        },
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', existingApp.id);
+
+    if (updateError) {
+      console.error('Error re-activating application:', updateError);
+      alert('Error re-submitting application. Please try again.');
+      setSubmitting(false);
+      return;
     }
-  `;
+
+    // STEP 6: Update applicants count (if not already counted)
+    const { data: currentJob } = await supabase
+      .from('job_postings')
+      .select('applicants_count')
+      .eq('id', selectedJob.id)
+      .single();
+
+    const newCount = (currentJob?.applicants_count || 0) + 1;
+    await supabase
+      .from('job_postings')
+      .update({ applicants_count: newCount })
+      .eq('id', selectedJob.id);
+
+    // STEP 7: Show success popup
+    const score = screeningResult.fit_analysis?.percentage || 0;
+    const requirementsMet = screeningResult.fit_analysis?.requirements_met || '0/0';
+    
+    setSuccessData({
+      positionTitle: selectedJob.position_title,
+      score: score,
+      requirementsMet: requirementsMet
+    });
+    setShowSuccessPopup(true);
+    
+    setShowJobDetailsModal(false);
+    await loadAppliedJobs(applicant.id);
+    setSubmitting(false);
+    return;
+  }
+
+  alert('You have already applied for this position.');
+  setSubmitting(false);
+  return;
+}
+
+      // STEP 2: Validate PDS file
+      const pdsFile = application.documents.pds;
+      if (!pdsFile) {
+        alert('Please upload your Personal Data Sheet (PDS)');
+        setSubmitting(false);
+        return;
+      }
+
+      // STEP 3: Screen PDS with Python API
+      let screeningResult;
+      try {
+        screeningResult = await screenPDSWithAPI(pdsFile, selectedJob);
+      } catch (apiError) {
+        alert('Error screening PDS: ' + apiError.message);
+        setSubmitting(false);
+        return;
+      }
+
+      if (!screeningResult.success) {
+        alert('Error screening PDS: ' + (screeningResult.error || 'Unknown error'));
+        setSubmitting(false);
+        return;
+      }
+
+      // STEP 4: Save screening result (but don't show breakdown)
+      setScreeningResult(screeningResult);
+      // Remove or comment out: setShowResults(true);
+
+      // STEP 5: Get or create applicant record
+      const applicantRecord = await getOrCreateApplicant(applicant);
+      
+      // STEP 6: Upload documents
+      const uploadedDocs = {};
+      for (const [docType, file] of Object.entries(application.documents)) {
+        if (file && docType !== 'pds') {
+          const url = await uploadFile(file, `${selectedJob.id}/${applicant.id}`, docType);
+          uploadedDocs[docType] = url;
+        }
+      }
+      
+      const docsSubmitted = {};
+      for (const [docType, file] of Object.entries(application.documents)) {
+        docsSubmitted[docType] = file !== null;
+      }
+      
+      // STEP 7: Create application record with AI results
+      const { error: appError } = await supabase
+        .from('applications')
+        .insert([{
+          job_id: selectedJob.id,
+          applicant_id: applicantRecord.id,
+          status: 'PENDING',
+          docs_submitted: docsSubmitted,
+          applied_date: new Date().toISOString(),
+          ai_match_score: screeningResult.fit_analysis?.percentage || 0,
+          ai_explanation: {
+            verdict: screeningResult.fit_analysis?.verdict || 'NOT FIT',
+            breakdown: screeningResult.fit_analysis?.breakdown || {},
+            requirements_met: screeningResult.fit_analysis?.requirements_met || '0/0',
+            score: screeningResult.fit_analysis?.percentage || 0,
+            binary_percentage: screeningResult.fit_analysis?.binary_percentage || 0,
+            summary: screeningResult.explanation?.summary || '',
+            feature_breakdown: screeningResult.explanation?.feature_breakdown || [],
+            recommendations: screeningResult.explanation?.recommendations || [],
+            verdict_description: screeningResult.explanation?.verdict_description || ''
+          }
+        }]);
+      
+      if (appError) throw appError;
+      
+      // STEP 8: Update applicants count
+      await supabase
+        .from('job_postings')
+        .update({ applicants_count: (selectedJob.applicants_count || 0) + 1 })
+        .eq('id', selectedJob.id);
+      
+      await loadAppliedJobs(applicant.id);
+      
+      // STEP 9: Show success popup instead of alert
+      const score = screeningResult.fit_analysis?.percentage || 0;
+      const requirementsMet = screeningResult.fit_analysis?.requirements_met || '0/0';
+      
+      setSuccessData({
+        positionTitle: selectedJob.position_title,
+        score: score,
+        requirementsMet: requirementsMet
+      });
+      setShowSuccessPopup(true);
+      
+      // Close the modal after showing success
+      setShowJobDetailsModal(false);
+      setScreeningResult(null);
+      setShowResults(false);
+      
+    } catch (error) {
+      console.error("Error submitting application:", error);
+      alert("Error submitting application: " + error.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const locations = [...new Set(jobs.map(job => job.place_of_assignment))];
+  
+  const filteredJobs = jobs.filter(job => {
+    const matchesSearch = job.position_title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                          job.place_of_assignment?.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesLocation = selectedLocation === "All" || job.place_of_assignment === selectedLocation;
+    return matchesSearch && matchesLocation;
+  });
+
+  // =========================
+  // RENDER RESULTS (for screening results)
+  // =========================
+  const renderResults = () => {
+    if (!screeningResult) return null;
+    
+    const { fit_analysis, explanation } = screeningResult;
+    const breakdown = fit_analysis?.breakdown || {};
+    const score = fit_analysis?.percentage || 0;
+    const requirementsMet = fit_analysis?.requirements_met || '0/0';
+    
+    return (
+      <div className="result-card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <div>
+            <div className="score">{score}%</div>
+            <div style={{ fontSize: '14px', color: '#6c757d' }}>AI Match Score</div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: '14px', color: '#6c757d' }}>Requirements Met</div>
+            <div style={{ fontSize: '18px', fontWeight: 'bold' }}>{requirementsMet}</div>
+          </div>
+        </div>
+        
+        <div style={{ marginTop: '12px' }}>
+          <div style={{ fontWeight: 600, marginBottom: '8px' }}>📊 Breakdown</div>
+          {Object.entries(breakdown).map(([key, value]) => {
+            const status = value.status || '';
+            const isMet = status.includes('MET') || status.includes('EXCEEDS');
+            return (
+              <div key={key} className="breakdown-item">
+                <span>{key}</span>
+                <span className={isMet ? 'status-met' : 'status-not-met'}>
+                  {isMet ? '✅' : '❌'} {status}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        
+        {explanation?.recommendations && explanation.recommendations.length > 0 && (
+          <div className="recommendations">
+            <div style={{ fontWeight: 600, marginBottom: '4px' }}>💡 Recommendations</div>
+            <ul style={{ margin: 0, paddingLeft: '20px' }}>
+              {explanation.recommendations.map((rec, idx) => (
+                <li key={idx}>{rec}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        
+        <div style={{ marginTop: '12px', fontSize: '13px', color: '#6c757d' }}>
+          {explanation?.summary || ''}
+        </div>
+      </div>
+    );
+  };
+
+  // =========================
+  // RENDER RESULTS (for already applied modal)
+  // =========================
+  const renderAlreadyAppliedSummary = () => {
+    return (
+      <div className="already-applied-banner">
+        <div>⚠️ You have already applied to this position.</div>
+        <div className="sub-text">
+          You can view your full application details and AI assessment in the My Applications page.
+        </div>
+      </div>
+    );
+  };
+
+  // =========================
+  // SUCCESS POPUP
+  // =========================
+  const SuccessPopup = () => {
+    if (!showSuccessPopup || !successData) return null;
+    
+    const { positionTitle, score, requirementsMet } = successData;
+    
+    return (
+      <div className="success-popup-overlay" onClick={() => setShowSuccessPopup(false)}>
+        <div className="success-popup" onClick={(e) => e.stopPropagation()}>
+          <div className="icon">✅</div>
+          <h2>Application Submitted!</h2>
+          <p className="sub-text">
+            Your application for <strong>"{positionTitle}"</strong> has been submitted successfully.
+          </p>
+          
+          <div className="score-summary">
+            <div className="item">
+              <div className="value">{score}%</div>
+              <div className="label">AI Match Score</div>
+            </div>
+            <div className="item">
+              <div className="value">{requirementsMet}</div>
+              <div className="label">Requirements Met</div>
+            </div>
+          </div>
+          
+          <div className="popup-actions">
+            <button className="ok-btn" onClick={() => setShowSuccessPopup(false)}>
+              OK
+            </button>
+            <button 
+              className="view-btn" 
+              onClick={() => {
+                setShowSuccessPopup(false);
+                navigate('/applicant/applications');
+              }}
+            >
+              📋 View My Applications
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const FileUploadField = ({ label, docType, jobRequires }) => {
+    if (!jobRequires && docType !== 'pds') return null;
+    
+    const hasFile = application.documents[docType] !== null && application.documents[docType] !== undefined;
+    
+    return (
+      <div className="form-group">
+        <label>{label}</label>
+        <div className="file-upload-container">
+          {!hasFile ? (
+            <div className="file-upload-box">
+              <input
+                id={`file-${docType}`}
+                type="file"
+                className="file-input-hidden"
+                accept=".pdf,.xlsx,.xls,.docx"
+                onChange={(e) => handleFileChange(e, docType)}
+                disabled={appliedJobs[selectedJob?.id]}
+              />
+              <label htmlFor={`file-${docType}`} className="file-upload-label">
+                📁 Choose File
+              </label>
+              <span className="file-name-placeholder">No file chosen</span>
+            </div>
+          ) : (
+            <div className="file-uploaded-box">
+              <span className="file-icon">📄</span>
+              <span className="file-uploaded-name">{application.documents[docType].name}</span>
+              <button 
+                type="button" 
+                className="file-remove-btn"
+                onClick={() => handleRemoveFile(docType)}
+                disabled={appliedJobs[selectedJob?.id]}
+              >
+                ✗ Remove
+              </button>
+            </div>
+          )}
+        </div>
+        {docType === 'pds' && (
+          <small>Upload your PDS (Excel or Word format). Accepted: .xlsx, .xls, .docx</small>
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
-      <Navbar />
-      <div className="browse-jobs-page">
-        <style>{styles}</style>
-        
-        <div className="browse-container">
-          <div className="page-header">
-            <h1>Browse Job Vacancies</h1>
-            <p>Find your next career opportunity in government service</p>
-          </div>
-
-          {/* Search and Filters */}
-          <div className="search-section">
-            <input
-              type="text"
-              className="search-input"
-              placeholder="Search by job title, department, or keywords..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-            <div className="filters">
-              <select 
-                className="filter-select" 
-                value={selectedLocation}
-                onChange={(e) => setSelectedLocation(e.target.value)}
-              >
-                {locations.map(loc => (
-                  <option key={loc} value={loc}>{loc}</option>
-                ))}
-              </select>
-              <select 
-                className="filter-select"
-                value={selectedType}
-                onChange={(e) => setSelectedType(e.target.value)}
-              >
-                {types.map(type => (
-                  <option key={type} value={type}>{type}</option>
-                ))}
-              </select>
-              <select 
-                className="filter-select"
-                value={selectedDepartment}
-                onChange={(e) => setSelectedDepartment(e.target.value)}
-              >
-                {departments.map(dept => (
-                  <option key={dept} value={dept}>{dept}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Results Stats */}
-          <div className="stats-bar">
-            <div className="result-count">
-              Showing <strong>{filteredJobs.length}</strong> of <strong>{jobs.length}</strong> job vacancies
-            </div>
-          </div>
-
-          {/* Jobs List */}
-          <div className="jobs-grid">
-            {filteredJobs.length > 0 ? (
-              filteredJobs.map(job => {
-                const daysLeft = getDaysLeft(job.deadline);
-                const isUrgent = daysLeft <= 7;
-                
-                return (
-                  <div key={job.id} className="job-card">
-                    <div className="job-header">
-                      <div className="job-title-section">
-                        <h2>{job.title}</h2>
-                        <span className="job-department">{job.department}</span>
-                      </div>
-                      <div className="deadline-badge">
-                        <span className={`deadline ${isUrgent ? 'deadline-urgent' : 'deadline-normal'}`}>
-                          {daysLeft} days left to apply
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="job-details">
-                      <span className="detail-item">📍 {job.location}</span>
-                      <span className="detail-item">⏰ {job.type}</span>
-                      <span className="detail-item">💰 {job.salary}</span>
-                      <span className="detail-item">📅 Posted: {job.postedDate}</span>
-                      <span className="detail-item">⏳ Deadline: {job.deadline}</span>
-                    </div>
-
-                    <div className="job-description">
-                      <p>{job.description}</p>
-                    </div>
-
-                    <div className="requirements">
-                      <h4>Requirements:</h4>
-                      <ul>
-                        {job.requirements.map((req, idx) => (
-                          <li key={idx}>{req}</li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="vacancies">
-                      📌 Vacancies: {job.vacancies} position(s)
-                    </div>
-
-                    <button className="apply-btn" onClick={() => handleApply(job)}>
-                      Apply Now
-                    </button>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="empty-state">
-                <p>No job vacancies found matching your criteria</p>
-                <p style={{ fontSize: 13, marginTop: 8 }}>Try adjusting your filters or search term</p>
-              </div>
-            )}
-          </div>
+      <Navbar userRole="applicant" />
+      
+      <div className="browse-container">
+        <div className="page-header">
+          <h1>Browse Job Vacancies</h1>
+          <p>Find your next career opportunity in government service</p>
         </div>
 
-        {/* Apply Modal */}
-        {showApplyModal && selectedJob && (
-          <div className="modal-overlay" onClick={() => setShowApplyModal(false)}>
-            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-              <div className="modal-header">
-                <h3>Apply for {selectedJob.title}</h3>
-                <button className="close-modal" onClick={() => setShowApplyModal(false)}>×</button>
+        <div className="search-section">
+          <input
+            type="text"
+            className="search-input"
+            placeholder="Search by position title or location..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+          <select 
+            className="filter-select"
+            value={selectedLocation}
+            onChange={(e) => setSelectedLocation(e.target.value)}
+          >
+            <option value="All">All Locations</option>
+            {locations.map(loc => (
+              <option key={loc} value={loc}>{loc}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="jobs-grid">
+          {loading ? (
+            <div className="loading-state">Loading jobs...</div>
+          ) : filteredJobs.length === 0 ? (
+            <div className="empty-state">No job vacancies found</div>
+          ) : (
+            filteredJobs.map((job) => (
+              <div key={job.id} className="job-card">
+                <h3 className="job-title">{job.position_title}</h3>
+                <div className="job-assignment">{job.place_of_assignment}</div>
+                <div className="job-details">
+                  <span className="job-detail-item">SG {job.salary_grade}</span>
+                  <span className="job-detail-item">₱{job.monthly_salary?.toLocaleString()}</span>
+                  <span className="job-detail-item">Item No: {job.item_no}</span>
+                </div>
+                <div className="job-deadline">
+                  📅 Closing Date: {job.closing_date}
+                </div>
+                <div className="button-group">
+                  <button 
+                    className="view-details-btn" 
+                    onClick={() => handleViewDetails(job)}
+                  >
+                    View Details
+                  </button>
+                  {appliedJobs[job.id] && (
+                    <span className="applied-badge-btn">✅ Applied</span>
+                  )}
+                </div>
               </div>
-              <div className="modal-body">
-                <form>
-                  <div className="form-group">
-                    <label>Full Name</label>
-                    <input type="text" defaultValue="John Applicant" required />
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Success Popup */}
+      <SuccessPopup />
+
+      {showJobDetailsModal && selectedJob && (
+        <div className="modal-overlay" onClick={() => setShowJobDetailsModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{selectedJob.position_title}</h3>
+              <button className="close-modal" onClick={() => setShowJobDetailsModal(false)}>×</button>
+            </div>
+            <div className="modal-body">
+              <div className="detail-section">
+                <h4>Job Details</h4>
+                <div className="detail-grid">
+                  <div><span className="detail-label">Place of Assignment</span><span className="detail-value">{selectedJob.place_of_assignment}</span></div>
+                  <div><span className="detail-label">Item No.</span><span className="detail-value">{selectedJob.item_no}</span></div>
+                  <div><span className="detail-label">Salary Grade</span><span className="detail-value">{selectedJob.salary_grade}</span></div>
+                  <div><span className="detail-label">Monthly Salary</span><span className="detail-value">₱{selectedJob.monthly_salary?.toLocaleString()}</span></div>
+                  <div><span className="detail-label">Opening Date</span><span className="detail-value">{selectedJob.opening_date}</span></div>
+                  <div><span className="detail-label">Closing Date</span><span className="detail-value">{selectedJob.closing_date}</span></div>
+                </div>
+              </div>
+
+              <div className="detail-section">
+                <h4>Qualifications</h4>
+                <div className="detail-grid">
+                  <div>
+                    <span className="detail-label">Education</span>
+                    <span className="detail-value">{getEducationLabel(selectedJob.qualifications?.education)}</span>
                   </div>
-                  <div className="form-group">
-                    <label>Email Address</label>
-                    <input type="email" defaultValue="john.applicant@email.com" required />
+                  <div>
+                    <span className="detail-label">Eligibility</span>
+                    <span className="detail-value">{getEligibilityLabel(selectedJob.qualifications?.eligibility)}</span>
                   </div>
-                  <div className="form-group">
-                    <label>Contact Number</label>
-                    <input type="tel" defaultValue="09123456789" required />
+                  <div>
+                    <span className="detail-label">Training</span>
+                    <span className="detail-value">{getTrainingLabel(selectedJob.qualifications?.training)}</span>
                   </div>
-                  <div className="form-group">
-                    <label>Cover Letter (Optional)</label>
-                    <textarea rows="4" placeholder="Tell us why you're a great fit for this position..."></textarea>
+                  <div>
+                    <span className="detail-label">Work Experience</span>
+                    <span className="detail-value">{getExperienceLabel(selectedJob.qualifications?.workExperience)}</span>
                   </div>
-                  <div className="form-group">
-                    <label>Upload Requirements</label>
-                    <div className="upload-area">
-                      📄 Click or drag files here to upload<br />
-                      <small style={{ color: '#6c757d' }}>Resume, Transcript, Certificates (PDF, DOC, DOCX)</small>
+                </div>
+              </div>
+
+              <div className="detail-section">
+                <h4>Required Documents</h4>
+                <ul className="docs-list">
+                  <li>Personal Data Sheet (PDS)</li>
+                  {selectedJob.required_docs?.transcriptRecords && <li> Transcript of Records</li>}
+                  {selectedJob.required_docs?.performanceRating && <li> Performance Rating</li>}
+                </ul>
+              </div>
+
+              {selectedJob.instructions && (
+                <div className="detail-section">
+                  <h4>Instructions / Remarks</h4>
+                  <p style={{ fontSize: 14, lineHeight: 1.5, margin: 0 }}>{selectedJob.instructions}</p>
+                </div>
+              )}
+
+              <hr />
+
+              <div className="detail-section">
+                <h4>Submit Your Application</h4>
+                
+                {appliedJobs[selectedJob.id] ? (
+                  // === ALREADY APPLIED VIEW ===
+                  <>
+                    {renderAlreadyAppliedSummary()}
+                    <div style={{ display: 'flex', gap: '12px', marginTop: '12px' }}>
+                      <button 
+                        className="view-applications-btn"
+                        style={{ flex: 1 }}
+                        onClick={() => {
+                          setShowJobDetailsModal(false);
+                          navigate('/applicant/applications');
+                        }}
+                      >
+                        📋 View My Applications
+                      </button>
+                      <button 
+                        className="cancel-btn"
+                        style={{ flex: 1 }}
+                        onClick={() => setShowJobDetailsModal(false)}
+                      >
+                        Close
+                      </button>
                     </div>
-                  </div>
-                  <div className="modal-actions">
-                    <button type="button" className="submit-btn" onClick={handleSubmitApplication}>
-                      Submit Application
-                    </button>
-                    <button type="button" className="cancel-btn" onClick={() => setShowApplyModal(false)}>
-                      Cancel
-                    </button>
-                  </div>
-                </form>
+                  </>
+                ) : (
+                  // === NEW APPLICATION VIEW ===
+                  <>
+                    <div className="form-group">
+                      <label>Cover Letter (Optional)</label>
+                      <textarea 
+                        rows="3" 
+                        placeholder="Tell us why you're a great fit for this position..."
+                        value={application.coverLetter}
+                        onChange={(e) => setApplication({...application, coverLetter: e.target.value})}
+                      />
+                    </div>
+
+                    <div className="required-docs-section">
+                      <h4>📄 Upload Documents</h4>
+                      <p className="info-text">Attach your documents below. PDS will be screened by AI.</p>
+                      
+                      <FileUploadField label="Personal Data Sheet (PDS) *" docType="pds" jobRequires={true} />
+                      <FileUploadField 
+                        label="Transcript of Records" 
+                        docType="transcript" 
+                        jobRequires={selectedJob.required_docs?.transcriptRecords} 
+                      />
+                      <FileUploadField 
+                        label="Performance Rating" 
+                        docType="performanceRating" 
+                        jobRequires={selectedJob.required_docs?.performanceRating} 
+                      />
+                    </div>
+
+                    {/* AI Screening Results - shown during submission */}
+                    {showResults && renderResults()}
+
+                    <div className="modal-actions">
+                      <button className="cancel-btn" onClick={() => {
+                        setShowJobDetailsModal(false);
+                        setScreeningResult(null);
+                        setShowResults(false);
+                      }}>
+                        {showResults ? 'Close' : 'Cancel'}
+                      </button>
+                      <button 
+                        className="submit-btn" 
+                        onClick={handleSubmitApplication} 
+                        disabled={submitting}
+                      >
+                        {submitting ? "Processing..." : showResults ? "Submit Application" : "Submit Application"}
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>
-        )}
-
-        {/* Success Toast */}
-        {showSuccessModal && (
-          <div className="success-toast">
-            ✓ Application submitted successfully!
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 }
-
-export default BrowseJobsPage;

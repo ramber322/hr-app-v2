@@ -1,33 +1,89 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
+import NotificationBell from './NotificationBell';
 
-function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
+function Navbar({ userRole = 'applicant' }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
+  
+  const [userName, setUserName] = useState('');
+  const [userEmail, setUserEmail] = useState('');
+  const [currentUserRole, setCurrentUserRole] = useState(userRole);
 
-  // Different menu items for each role
+  useEffect(() => {
+    const getUserData = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      if (session) {
+        const metadata = session.user?.user_metadata || {};
+        let displayName = '';
+        if (metadata.first_name && metadata.surname) {
+          displayName = `${metadata.first_name} ${metadata.surname}`;
+        } else if (metadata.full_name) {
+          displayName = metadata.full_name;
+        } else {
+          displayName = session.user?.email?.split('@')[0] || 'User';
+        }
+        
+        const email = session.user?.email || '';
+        const role = metadata.role || 'applicant';
+        
+        setUserName(displayName);
+        setUserEmail(email);
+        setCurrentUserRole(role);
+      }
+    };
+    
+    getUserData();
+    
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        const metadata = session.user?.user_metadata || {};
+        let displayName = '';
+        if (metadata.first_name && metadata.surname) {
+          displayName = `${metadata.first_name} ${metadata.surname}`;
+        } else if (metadata.full_name) {
+          displayName = metadata.full_name;
+        } else {
+          displayName = session.user?.email?.split('@')[0] || 'User';
+        }
+        
+        const email = session.user?.email || '';
+        const role = metadata.role || 'applicant';
+        
+        setUserName(displayName);
+        setUserEmail(email);
+        setCurrentUserRole(role);
+      } else {
+        setUserName('');
+        setUserEmail('');
+        setCurrentUserRole('applicant');
+      }
+    });
+    
+    return () => subscription.unsubscribe();
+  }, []);
+
   const menuItems = {
     hr: [
       { name: 'Dashboard', path: '/hr/dashboard', icon: '📊' },
       { name: 'Job Postings', path: '/hr/jobs', icon: '📌' },
-      { name: 'Candidates', path: '/hr/candidates', icon: '👥' },
+      { name: 'Applications', path: '/hr/candidates', icon: '👥' },
       { name: 'Reports', path: '/hr/reports', icon: '📈' }
     ],
     applicant: [
       { name: 'Dashboard', path: '/applicant/dashboard', icon: '🏠' },
       { name: 'Browse Jobs', path: '/applicant/jobs', icon: '🔍' },
-      { name: 'My Applications', path: '/applicant/applications', icon: '📝' },
-      { name: 'Saved Jobs', path: '/applicant/saved', icon: '⭐' },
-      { name: 'My Profile', path: '/applicant/profile', icon: '👤' }
+      { name: 'My Applications', path: '/applicant/applications', icon: '📝' }
     ]
   };
 
-  const currentMenu = menuItems[userRole] || menuItems.applicant;
+  const currentMenu = menuItems[currentUserRole] || menuItems.applicant;
 
-  // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -38,9 +94,16 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleLogout = () => {
-    // Add your logout logic here
-    navigate('/login');
+  const handleLogout = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch (error) {
+      console.warn('Logout API failed:', error);
+    }
+    
+    localStorage.clear(); 
+    sessionStorage.clear();
+    window.location.replace('/login');
   };
 
   const styles = `
@@ -75,7 +138,6 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
       flex-shrink: 0;
     }
 
-    /* Right side navigation */
     .nav-right {
       display: flex;
       align-items: center;
@@ -114,7 +176,6 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
       color: white;
     }
 
-    /* Gear Icon / Dropdown */
     .gear-container {
       position: relative;
       margin-left: 8px;
@@ -139,7 +200,6 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
       color: #1f2937;
     }
 
-    /* Dropdown Menu */
     .dropdown-menu {
       position: absolute;
       top: 45px;
@@ -217,12 +277,10 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
       background: #fee;
     }
 
-    /* Role badge - hidden on mobile, shown in dropdown */
     .role-badge {
       display: none;
     }
 
-    /* Mobile menu button */
     .mobile-menu-btn {
       display: none;
       background: none;
@@ -232,7 +290,12 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
       color: #4a5568;
     }
 
-    /* Mobile styles */
+    .bell-wrapper {
+      display: flex;
+      align-items: center;
+      margin-right: 4px;
+    }
+
     @media (max-width: 768px) {
       .navbar-container {
         padding: 0 16px;
@@ -276,6 +339,11 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
         width: 100%;
       }
 
+      .bell-wrapper {
+        width: 100%;
+        margin-right: 0;
+      }
+
       .gear-container {
         margin-left: 0;
         width: 100%;
@@ -301,7 +369,6 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
       }
     }
 
-    /* Desktop styles */
     @media (min-width: 769px) {
       .role-badge {
         display: inline-block;
@@ -325,24 +392,19 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
       <style>{styles}</style>
       <nav className="navbar">
         <div className="navbar-container">
-          {/* Logo - Left side */}
-          <div className="logo" onClick={() => navigate(userRole === 'hr' ? '/hr/dashboard' : '/applicant/dashboard')}>
+          <div className="logo" onClick={() => navigate(currentUserRole === 'hr' ? '/hr/dashboard' : '/applicant/dashboard')}>
             HR Portal
           </div>
 
-          {/* Mobile menu button */}
           <button className="mobile-menu-btn" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
             ☰
           </button>
 
-          {/* Right side content - Menu + Gear */}
           <div className={`nav-right ${mobileMenuOpen ? 'mobile-open' : ''}`}>
-            {/* Role Badge - Desktop only */}
             <span className="role-badge">
-              {userRole === 'hr' ? 'HR Personnel' : 'Job Applicant'}
+              {currentUserRole === 'hr' ? 'HR Personnel' : 'Job Applicant'}
             </span>
 
-            {/* Navigation Links */}
             <ul className="nav-menu">
               {currentMenu.map(item => (
                 <li 
@@ -359,7 +421,13 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
               ))}
             </ul>
 
-            {/* Gear Icon with Dropdown */}
+            {/* Notification Bell - Only for Applicants */}
+            {currentUserRole === 'applicant' && (
+              <div className="bell-wrapper">
+                <NotificationBell />
+              </div>
+            )}
+
             <div className="gear-container" ref={dropdownRef}>
               <div className="gear-icon" onClick={() => setDropdownOpen(!dropdownOpen)}>
                 ⚙️
@@ -368,15 +436,15 @@ function Navbar({ userRole = 'applicant' }) { // 'hr' or 'applicant'
               {dropdownOpen && (
                 <div className="dropdown-menu">
                   <div className="dropdown-header">
-                    <div className="dropdown-name">John Dela Cruz</div>
-                    <div className="dropdown-email">john.delacruz@email.com</div>
+                    <div className="dropdown-name">{userName || 'User'}</div>
+                    <div className="dropdown-email">{userEmail || 'user@email.com'}</div>
                     <div className="dropdown-role">
-                      {userRole === 'hr' ? 'HR Personnel' : 'Job Applicant'}
+                      {currentUserRole === 'hr' ? 'HR Personnel' : 'Job Applicant'}
                     </div>
                   </div>
                   
                   <div className="dropdown-item" onClick={() => {
-                    navigate(userRole === 'hr' ? '/hr/profile' : '/applicant/profile');
+                    navigate(currentUserRole === 'hr' ? '/hr/profile' : '/applicant/profile');
                     setDropdownOpen(false);
                     setMobileMenuOpen(false);
                   }}>

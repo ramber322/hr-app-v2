@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
 import '/src/styles/LoginPage.css';
 
 function LoginPage() {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -18,12 +21,35 @@ function LoginPage() {
     
     setIsLoading(true);
     
-    // Simulate API call
-    setTimeout(() => {
-      console.log('Login attempt:', { email, password });
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password
+      });
+
+      if (error) {
+        setError(error.message);
+        setIsLoading(false);
+        return;
+      }
+
+      if (data.user) {
+        // Get user role from user_metadata
+        const userRole = data.user.user_metadata?.role || 'applicant';
+        
+        console.log('Login successful:', data.user);
+        
+        // Redirect based on role
+        if (userRole === 'hr') {
+          navigate('/hr/dashboard');
+        } else {
+          navigate('/applicant/dashboard');
+        }
+      }
+    } catch (err) {
+      setError('An unexpected error occurred');
       setIsLoading(false);
-      // Add your actual authentication logic here
-    }, 1500);
+    }
   };
 
   return (
@@ -82,6 +108,9 @@ function LoginPage() {
 
         <div className="login-footer">
           <p>Demo credentials: admin@hrportal.com / password123</p>
+          <p style={{ marginTop: '10px' }}>
+            Don't have an account? <a href="/signup">Sign up here</a>
+          </p>
         </div>
       </div>
     </div>
