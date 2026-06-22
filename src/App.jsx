@@ -12,6 +12,8 @@ import DashboardPage from "./pages/DashboardPage";
 import JobPostingPage from "./pages/JobPostingPage";
 import CandidatePage from "./pages/CandidatePage";
 import JobCandidatesPage from "./pages/JobCandidatesPage";
+import ReportsPage from "./pages/ReportsPage";
+import ActivityLogPage from "./pages/ActivityLogPage";
 
 // Applicant Pages
 import DashboardApplicantPage from "./pages/DashboardApplicantPage";
@@ -121,6 +123,16 @@ function App() {
           } 
         />
         
+ <Route 
+          path="/hr/activitylog" 
+          element={
+            <ProtectedRoute allowedRoles={['hr']}>
+              <ActivityLogPage />
+            </ProtectedRoute>
+          } 
+        />
+
+
         <Route 
           path="/hr/jobs" 
           element={
@@ -130,6 +142,15 @@ function App() {
           } 
         />
         
+      <Route 
+          path="/hr/reports" 
+          element={
+            <ProtectedRoute allowedRoles={['hr']}>
+              <ReportsPage />
+            </ProtectedRoute>
+          } 
+        />
+
         {/* Recent Applications - Navbar link */}
         <Route 
           path="/hr/candidates" 

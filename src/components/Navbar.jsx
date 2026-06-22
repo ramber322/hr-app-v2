@@ -443,21 +443,27 @@ function Navbar({ userRole = 'applicant' }) {
                     </div>
                   </div>
                   
-                  <div className="dropdown-item" onClick={() => {
-                    navigate(currentUserRole === 'hr' ? '/hr/profile' : '/applicant/profile');
-                    setDropdownOpen(false);
-                    setMobileMenuOpen(false);
-                  }}>
-                    <span>👤</span> My Profile
-                  </div>
+                  {/* My Profile - Applicant Only */}
+                  {currentUserRole === 'applicant' && (
+                    <div className="dropdown-item" onClick={() => {
+                      navigate('/applicant/profile');
+                      setDropdownOpen(false);
+                      setMobileMenuOpen(false);
+                    }}>
+                      <span>👤</span> My Profile
+                    </div>
+                  )}
                   
-                  <div className="dropdown-item" onClick={() => {
-                    navigate('/settings');
-                    setDropdownOpen(false);
-                    setMobileMenuOpen(false);
-                  }}>
-                    <span>⚙️</span> Settings
-                  </div>
+                  {/* Activity Log - HR Only */}
+                  {currentUserRole === 'hr' && (
+                    <div className="dropdown-item" onClick={() => {
+                      navigate('/hr/activitylog');
+                      setDropdownOpen(false);
+                      setMobileMenuOpen(false);
+                    }}>
+                      <span>📋</span> Activity Log
+                    </div>
+                  )}
                   
                   <div className="dropdown-divider"></div>
                   
